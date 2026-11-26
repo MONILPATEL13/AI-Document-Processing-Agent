@@ -1,0 +1,9 @@
+venv/
+.venv/
+__pycache__/
+*.pyc
+output/
+.env
+# never upload real invoices
+*.pdf
+!sample_data/invoice_00*.pdf

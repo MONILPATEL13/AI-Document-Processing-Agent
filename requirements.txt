@@ -1,0 +1,6 @@
+pdfplumber
+requests
+pandas
+openpyxl
+streamlit
+reportlab

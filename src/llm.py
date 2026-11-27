@@ -1,6 +1,7 @@
 """Step 2: ask a local LLM for the fields, check the answer, retry if needed."""
 import json
 import os
+import re
 from datetime import datetime
 
 import requests
@@ -42,7 +43,7 @@ PROMPT = """You extract data from invoices.
 Rules:
 - Use only information written in the document. If a value is missing, use null.
 - vendor is the company that issued the invoice, not the customer.
-- date is the invoice date in YYYY-MM-DD format. Indian dates are day/month/year.
+- date is the invoice date, copied exactly as written. Do not reformat it.
 - Amounts are plain numbers without currency symbols or commas.
 - total_amount is the final amount to pay, including tax.
 
@@ -71,6 +72,32 @@ def is_number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+DATE_FORMATS = ["%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y", "%d/%m/%y",
+                "%d-%m-%y", "%d %b %Y", "%d %B %Y", "%d-%b-%Y",
+                "%b %d, %Y", "%B %d, %Y"]
+
+
+def normalize_date(value):
+    """Convert to YYYY-MM-DD. Numeric dates are read as day/month/year."""
+    for date_format in DATE_FORMATS:
+        try:
+            return datetime.strptime(value.strip(), date_format).strftime("%Y-%m-%d")
+        except ValueError:
+            pass
+    return value
+
+
+def fix_date(data, text):
+    """Python converts the date, so the model cannot swap day and month."""
+    raw = data.get("date")
+    if not raw or not isinstance(raw, str):
+        return []
+    if not re.search(rf"(?<!\d){re.escape(raw)}(?!\d)", text):
+        return ["date is not copied exactly as written in the document"]
+    data["date"] = normalize_date(raw)
+    return []
+
+
 def validate(data):
     """Return a list of problems. An empty list means all checks passed."""
     problems = []
@@ -80,7 +107,7 @@ def validate(data):
     try:
         datetime.strptime(data.get("date") or "", "%Y-%m-%d")
     except (ValueError, TypeError):
-        problems.append("date is missing or not in YYYY-MM-DD format")
+        problems.append("date is missing or not a recognised date")
 
     total = data.get("total_amount")
     if not is_number(total):
@@ -110,7 +137,8 @@ def extract_fields(text, model=DEFAULT_MODEL, max_attempts=3, ask=ask_ollama):
         reply = ask(messages, model)
         try:
             data = json.loads(reply)
-            problems = validate(data)
+            date_problems = fix_date(data, text)
+            problems = date_problems + validate(data)
         except (json.JSONDecodeError, AttributeError, TypeError):
             data, problems = {}, ["reply was not valid invoice JSON"]
 

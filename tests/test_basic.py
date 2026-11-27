@@ -26,9 +26,22 @@ class BasicTests(unittest.TestCase):
 
     def test_agent_retries_after_a_wrong_answer(self):
         replies = iter([json.dumps({**GOOD, "total_amount": 9999}), json.dumps(GOOD)])
-        result = extract_fields("text", ask=lambda messages, model: next(replies))
+        result = extract_fields("Invoice Date: 2026-10-05",
+                                ask=lambda messages, model: next(replies))
         self.assertEqual(result["attempts"], 2)
         self.assertEqual(result["problems"], [])
+
+    def test_indian_date_is_read_day_first(self):
+        reply = json.dumps({**GOOD, "date": "05/10/2026"})
+        result = extract_fields("Invoice Date: 05/10/2026",
+                                ask=lambda messages, model: reply)
+        self.assertEqual(result["data"]["date"], "2026-10-05")
+
+    def test_reformatted_date_needs_review(self):
+        reply = json.dumps({**GOOD, "date": "2026-05-10"})
+        result = extract_fields("Invoice Date: 05/10/2026",
+                                ask=lambda messages, model: reply)
+        self.assertTrue(result["problems"])
 
 
 if __name__ == "__main__":
